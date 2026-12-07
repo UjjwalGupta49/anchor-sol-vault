@@ -152,3 +152,34 @@ fn owner_withdraws_part_of_vault() {
         owner_before + amount - res.fee
     );
 }
+
+fn close_ix(owner: &Pubkey) -> Instruction {
+    let (state, _, vault, _) = pdas(owner);
+    Instruction::new_with_bytes(
+        anchor_sol_vault::id(),
+        &anchor_sol_vault::instruction::Close {}.data(),
+        anchor_sol_vault::accounts::Close {
+            owner: *owner,
+            state,
+            vault,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+#[test]
+fn close_returns_everything_and_deletes_state() {
+    let mut c = funded();
+    let owner_before = c.svm.get_balance(&c.owner.pubkey()).unwrap();
+    let state_rent = c.svm.get_balance(&c.state).unwrap();
+
+    let res = send(&mut c.svm, close_ix(&c.owner.pubkey()), &c.owner).unwrap();
+
+    assert_eq!(
+        c.svm.get_balance(&c.owner.pubkey()).unwrap(),
+        owner_before + LAMPORTS_PER_SOL + state_rent - res.fee
+    );
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap_or(0), 0);
+    assert!(c.svm.get_account(&c.state).map_or(true, |a| a.lamports == 0));
+}

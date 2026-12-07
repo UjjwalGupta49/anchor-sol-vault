@@ -25,17 +25,32 @@ pub mod anchor_sol_vault {
     }
 
     pub fn withdraw(ctx: Context<Funds>, amount: u64) -> Result<()> {
-        let state_key = ctx.accounts.state.key();
-        let seeds: &[&[u8]] = &[b"vault", state_key.as_ref(), &[ctx.accounts.state.vault_bump]];
-        let accounts = Transfer {
-            from: ctx.accounts.vault.to_account_info(),
-            to: ctx.accounts.owner.to_account_info(),
-        };
-        transfer(
-            CpiContext::new(System::id(), accounts).with_signer(&[seeds]),
-            amount,
-        )
+        let a = ctx.accounts;
+        pay_from_vault(&a.vault, &a.owner, &a.state, amount)
     }
+
+    pub fn close(ctx: Context<Close>) -> Result<()> {
+        let a = ctx.accounts;
+        pay_from_vault(&a.vault, &a.owner, &a.state, a.vault.lamports())
+    }
+}
+
+fn pay_from_vault<'info>(
+    vault: &SystemAccount<'info>,
+    owner: &Signer<'info>,
+    state: &Account<'info, VaultState>,
+    amount: u64,
+) -> Result<()> {
+    let state_key = state.key();
+    let seeds: &[&[u8]] = &[b"vault", state_key.as_ref(), &[state.vault_bump]];
+    let accounts = Transfer {
+        from: vault.to_account_info(),
+        to: owner.to_account_info(),
+    };
+    transfer(
+        CpiContext::new(System::id(), accounts).with_signer(&[seeds]),
+        amount,
+    )
 }
 
 #[derive(Accounts)]
@@ -60,6 +75,23 @@ pub struct Funds<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
     #[account(
+        has_one = owner,
+        seeds = [b"state", owner.key().as_ref()],
+        bump = state.state_bump
+    )]
+    pub state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"vault", state.key().as_ref()], bump = state.vault_bump)]
+    pub vault: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Close<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(
+        mut,
+        close = owner,
         has_one = owner,
         seeds = [b"state", owner.key().as_ref()],
         bump = state.state_bump
