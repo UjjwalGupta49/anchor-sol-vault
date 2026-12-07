@@ -184,11 +184,11 @@ fn close_returns_everything_and_deletes_state() {
     assert!(c.svm.get_account(&c.state).map_or(true, |a| a.lamports == 0));
 }
 
-fn custom_error(res: TransactionResult) -> (u32, Vec<String>) {
+fn custom_error(res: TransactionResult) -> (u32, Vec<String>, u64) {
     let failed = res.unwrap_err();
     match failed.err {
         TransactionError::InstructionError(0, InstructionError::Custom(code)) => {
-            (code, failed.meta.logs)
+            (code, failed.meta.logs, failed.meta.fee)
         }
         other => panic!("unexpected error: {other:?}"),
     }
@@ -203,7 +203,7 @@ fn withdraw_more_than_balance_fails_with_insufficient_vault_balance() {
     let mut c = funded();
     let ix = withdraw_ix(&c.owner.pubkey(), &c.owner.pubkey(), LAMPORTS_PER_SOL + 1);
 
-    let (code, logs) = custom_error(send(&mut c.svm, ix, &c.owner));
+    let (code, logs, _) = custom_error(send(&mut c.svm, ix, &c.owner));
 
     assert_eq!(code, 6001);
     assert_logged(&logs, "Error Code: InsufficientVaultBalance");
@@ -216,9 +216,28 @@ fn zero_amount_fails_with_zero_amount() {
     let owner = c.owner.pubkey();
 
     for ix in [deposit_ix(&owner, 0), withdraw_ix(&owner, &owner, 0)] {
-        let (code, logs) = custom_error(send(&mut c.svm, ix, &c.owner));
+        let (code, logs, _) = custom_error(send(&mut c.svm, ix, &c.owner));
         assert_eq!(code, 6000);
         assert_logged(&logs, "Error Code: ZeroAmount");
     }
     assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
+}
+
+
+#[test]
+fn stranger_cannot_withdraw_from_owners_vault() {
+    let mut c = funded();
+    let stranger = Keypair::new();
+    c.svm.airdrop(&stranger.pubkey(), LAMPORTS_PER_SOL).unwrap();
+    let ix = withdraw_ix(&stranger.pubkey(), &c.owner.pubkey(), 1);
+
+    let (code, logs, fee) = custom_error(send(&mut c.svm, ix, &stranger));
+
+    assert_eq!(code, 2006);
+    assert_logged(&logs, "caused by account: state. Error Code: ConstraintSeeds");
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
+    assert_eq!(
+        c.svm.get_balance(&stranger.pubkey()).unwrap(),
+        LAMPORTS_PER_SOL - fee
+    );
 }
