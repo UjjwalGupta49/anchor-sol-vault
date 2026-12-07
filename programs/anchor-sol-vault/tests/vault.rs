@@ -115,3 +115,40 @@ fn deposit_moves_exactly_one_sol_into_vault() {
         owner_before - LAMPORTS_PER_SOL - res.fee
     );
 }
+
+fn withdraw_ix(signer: &Pubkey, state_owner: &Pubkey, amount: u64) -> Instruction {
+    let (state, _, vault, _) = pdas(state_owner);
+    Instruction::new_with_bytes(
+        anchor_sol_vault::id(),
+        &anchor_sol_vault::instruction::Withdraw { amount }.data(),
+        anchor_sol_vault::accounts::Funds {
+            owner: *signer,
+            state,
+            vault,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn funded() -> Ctx {
+    let mut c = initialized();
+    send(&mut c.svm, deposit_ix(&c.owner.pubkey(), LAMPORTS_PER_SOL), &c.owner).unwrap();
+    c
+}
+
+#[test]
+fn owner_withdraws_part_of_vault() {
+    let mut c = funded();
+    let owner_before = c.svm.get_balance(&c.owner.pubkey()).unwrap();
+    let amount = 400_000_000;
+
+    let ix = withdraw_ix(&c.owner.pubkey(), &c.owner.pubkey(), amount);
+    let res = send(&mut c.svm, ix, &c.owner).unwrap();
+
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL - amount);
+    assert_eq!(
+        c.svm.get_balance(&c.owner.pubkey()).unwrap(),
+        owner_before + amount - res.fee
+    );
+}

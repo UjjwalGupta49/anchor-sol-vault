@@ -23,6 +23,19 @@ pub mod anchor_sol_vault {
         };
         transfer(CpiContext::new(System::id(), accounts), amount)
     }
+
+    pub fn withdraw(ctx: Context<Funds>, amount: u64) -> Result<()> {
+        let state_key = ctx.accounts.state.key();
+        let seeds: &[&[u8]] = &[b"vault", state_key.as_ref(), &[ctx.accounts.state.vault_bump]];
+        let accounts = Transfer {
+            from: ctx.accounts.vault.to_account_info(),
+            to: ctx.accounts.owner.to_account_info(),
+        };
+        transfer(
+            CpiContext::new(System::id(), accounts).with_signer(&[seeds]),
+            amount,
+        )
+    }
 }
 
 #[derive(Accounts)]
