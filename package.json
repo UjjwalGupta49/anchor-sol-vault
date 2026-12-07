@@ -1,0 +1,18 @@
+{
+  "name": "anchor-sol-vault",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vault": "tsx client/vault.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  }
+}
