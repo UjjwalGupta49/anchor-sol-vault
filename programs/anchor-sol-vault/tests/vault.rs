@@ -1,0 +1,82 @@
+use {
+    anchor_lang::{
+        prelude::Pubkey,
+        solana_program::{instruction::Instruction, system_program},
+        AccountDeserialize, InstructionData, ToAccountMetas,
+    },
+    anchor_sol_vault::VaultState,
+    litesvm::{types::TransactionResult, LiteSVM},
+    solana_keypair::Keypair,
+    solana_message::{Message, VersionedMessage},
+    solana_signer::Signer,
+    solana_transaction::versioned::VersionedTransaction,
+};
+
+const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
+
+struct Ctx {
+    svm: LiteSVM,
+    owner: Keypair,
+    state: Pubkey,
+    vault: Pubkey,
+}
+
+fn pdas(owner: &Pubkey) -> (Pubkey, u8, Pubkey, u8) {
+    let program_id = anchor_sol_vault::id();
+    let (state, state_bump) =
+        Pubkey::find_program_address(&[b"state", owner.as_ref()], &program_id);
+    let (vault, vault_bump) =
+        Pubkey::find_program_address(&[b"vault", state.as_ref()], &program_id);
+    (state, state_bump, vault, vault_bump)
+}
+
+fn send(svm: &mut LiteSVM, ix: Instruction, signer: &Keypair) -> TransactionResult {
+    let blockhash = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[ix], Some(&signer.pubkey()), &blockhash);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[signer]).unwrap();
+    let res = svm.send_transaction(tx);
+    svm.expire_blockhash();
+    res
+}
+
+fn setup() -> Ctx {
+    let mut svm = LiteSVM::new();
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_TARGET_TMPDIR"),
+        "/../deploy/anchor_sol_vault.so"
+    ));
+    svm.add_program(anchor_sol_vault::id(), bytes).unwrap();
+    let owner = Keypair::new();
+    svm.airdrop(&owner.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
+    let (state, _, vault, _) = pdas(&owner.pubkey());
+    Ctx { svm, owner, state, vault }
+}
+
+fn initialize_ix(owner: &Pubkey) -> Instruction {
+    let (state, _, vault, _) = pdas(owner);
+    Instruction::new_with_bytes(
+        anchor_sol_vault::id(),
+        &anchor_sol_vault::instruction::Initialize {}.data(),
+        anchor_sol_vault::accounts::Initialize {
+            owner: *owner,
+            state,
+            vault,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+#[test]
+fn initialize_stores_owner_and_canonical_bumps() {
+    let mut c = setup();
+    send(&mut c.svm, initialize_ix(&c.owner.pubkey()), &c.owner).unwrap();
+
+    let (_, state_bump, _, vault_bump) = pdas(&c.owner.pubkey());
+    let account = c.svm.get_account(&c.state).unwrap();
+    let state = VaultState::try_deserialize(&mut account.data.as_slice()).unwrap();
+    assert_eq!(state.owner, c.owner.pubkey());
+    assert_eq!(state.state_bump, state_bump);
+    assert_eq!(state.vault_bump, vault_bump);
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap_or(0), 0);
+}
