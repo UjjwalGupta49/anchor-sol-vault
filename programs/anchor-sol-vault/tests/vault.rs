@@ -241,3 +241,19 @@ fn stranger_cannot_withdraw_from_owners_vault() {
         LAMPORTS_PER_SOL - fee
     );
 }
+
+#[test]
+fn withdraw_leaving_vault_below_rent_minimum_is_rejected_by_runtime() {
+    let mut c = funded();
+    let rent_min = c.svm.minimum_balance_for_rent_exemption(0);
+    let ix = withdraw_ix(&c.owner.pubkey(), &c.owner.pubkey(), LAMPORTS_PER_SOL - 1);
+
+    let failed = send(&mut c.svm, ix, &c.owner).unwrap_err();
+
+    assert_eq!(failed.err, TransactionError::InsufficientFundsForRent { account_index: 1 });
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
+
+    let ix = withdraw_ix(&c.owner.pubkey(), &c.owner.pubkey(), LAMPORTS_PER_SOL - rent_min);
+    send(&mut c.svm, ix, &c.owner).unwrap();
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), rent_min);
+}
