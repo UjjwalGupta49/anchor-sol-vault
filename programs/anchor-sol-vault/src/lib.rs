@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_lang::system_program::{transfer, Transfer};
 
 declare_id!("EiFF17pHHF7M55RYv9LPkcRFv2VxXuBAAC8JN7L9PyRN");
 
@@ -13,6 +14,14 @@ pub mod anchor_sol_vault {
             vault_bump: ctx.bumps.vault,
         });
         Ok(())
+    }
+
+    pub fn deposit(ctx: Context<Funds>, amount: u64) -> Result<()> {
+        let accounts = Transfer {
+            from: ctx.accounts.owner.to_account_info(),
+            to: ctx.accounts.vault.to_account_info(),
+        };
+        transfer(CpiContext::new(System::id(), accounts), amount)
     }
 }
 
@@ -29,6 +38,21 @@ pub struct Initialize<'info> {
     )]
     pub state: Account<'info, VaultState>,
     #[account(seeds = [b"vault", state.key().as_ref()], bump)]
+    pub vault: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Funds<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(
+        has_one = owner,
+        seeds = [b"state", owner.key().as_ref()],
+        bump = state.state_bump
+    )]
+    pub state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"vault", state.key().as_ref()], bump = state.vault_bump)]
     pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }

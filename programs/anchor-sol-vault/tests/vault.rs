@@ -80,3 +80,38 @@ fn initialize_stores_owner_and_canonical_bumps() {
     assert_eq!(state.vault_bump, vault_bump);
     assert_eq!(c.svm.get_balance(&c.vault).unwrap_or(0), 0);
 }
+
+fn deposit_ix(owner: &Pubkey, amount: u64) -> Instruction {
+    let (state, _, vault, _) = pdas(owner);
+    Instruction::new_with_bytes(
+        anchor_sol_vault::id(),
+        &anchor_sol_vault::instruction::Deposit { amount }.data(),
+        anchor_sol_vault::accounts::Funds {
+            owner: *owner,
+            state,
+            vault,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn initialized() -> Ctx {
+    let mut c = setup();
+    send(&mut c.svm, initialize_ix(&c.owner.pubkey()), &c.owner).unwrap();
+    c
+}
+
+#[test]
+fn deposit_moves_exactly_one_sol_into_vault() {
+    let mut c = initialized();
+    let owner_before = c.svm.get_balance(&c.owner.pubkey()).unwrap();
+
+    let res = send(&mut c.svm, deposit_ix(&c.owner.pubkey(), LAMPORTS_PER_SOL), &c.owner).unwrap();
+
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
+    assert_eq!(
+        c.svm.get_balance(&c.owner.pubkey()).unwrap(),
+        owner_before - LAMPORTS_PER_SOL - res.fee
+    );
+}
