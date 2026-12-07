@@ -9,7 +9,7 @@ use {
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
     solana_signer::Signer,
-    solana_transaction::versioned::VersionedTransaction,
+    solana_transaction::{versioned::VersionedTransaction, InstructionError, TransactionError},
 };
 
 const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
@@ -182,4 +182,43 @@ fn close_returns_everything_and_deletes_state() {
     );
     assert_eq!(c.svm.get_balance(&c.vault).unwrap_or(0), 0);
     assert!(c.svm.get_account(&c.state).map_or(true, |a| a.lamports == 0));
+}
+
+fn custom_error(res: TransactionResult) -> (u32, Vec<String>) {
+    let failed = res.unwrap_err();
+    match failed.err {
+        TransactionError::InstructionError(0, InstructionError::Custom(code)) => {
+            (code, failed.meta.logs)
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+fn assert_logged(logs: &[String], needle: &str) {
+    assert!(logs.iter().any(|l| l.contains(needle)), "{needle} not in {logs:#?}");
+}
+
+#[test]
+fn withdraw_more_than_balance_fails_with_insufficient_vault_balance() {
+    let mut c = funded();
+    let ix = withdraw_ix(&c.owner.pubkey(), &c.owner.pubkey(), LAMPORTS_PER_SOL + 1);
+
+    let (code, logs) = custom_error(send(&mut c.svm, ix, &c.owner));
+
+    assert_eq!(code, 6001);
+    assert_logged(&logs, "Error Code: InsufficientVaultBalance");
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
+}
+
+#[test]
+fn zero_amount_fails_with_zero_amount() {
+    let mut c = funded();
+    let owner = c.owner.pubkey();
+
+    for ix in [deposit_ix(&owner, 0), withdraw_ix(&owner, &owner, 0)] {
+        let (code, logs) = custom_error(send(&mut c.svm, ix, &c.owner));
+        assert_eq!(code, 6000);
+        assert_logged(&logs, "Error Code: ZeroAmount");
+    }
+    assert_eq!(c.svm.get_balance(&c.vault).unwrap(), LAMPORTS_PER_SOL);
 }

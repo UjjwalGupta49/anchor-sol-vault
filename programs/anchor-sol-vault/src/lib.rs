@@ -17,6 +17,7 @@ pub mod anchor_sol_vault {
     }
 
     pub fn deposit(ctx: Context<Funds>, amount: u64) -> Result<()> {
+        require!(amount > 0, VaultError::ZeroAmount);
         let accounts = Transfer {
             from: ctx.accounts.owner.to_account_info(),
             to: ctx.accounts.vault.to_account_info(),
@@ -25,7 +26,12 @@ pub mod anchor_sol_vault {
     }
 
     pub fn withdraw(ctx: Context<Funds>, amount: u64) -> Result<()> {
+        require!(amount > 0, VaultError::ZeroAmount);
         let a = ctx.accounts;
+        require!(
+            amount <= a.vault.lamports(),
+            VaultError::InsufficientVaultBalance
+        );
         pay_from_vault(&a.vault, &a.owner, &a.state, amount)
     }
 
@@ -108,4 +114,12 @@ pub struct VaultState {
     pub owner: Pubkey,
     pub state_bump: u8,
     pub vault_bump: u8,
+}
+
+#[error_code]
+pub enum VaultError {
+    #[msg("Amount must be greater than zero")]
+    ZeroAmount,
+    #[msg("Vault does not hold enough lamports")]
+    InsufficientVaultBalance,
 }
